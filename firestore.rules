@@ -31,35 +31,42 @@ service cloud.firestore {
     // Bootstrapped initial admin wajib email_verified == true (mencegah email spoofing)
     function isBootstrappedAdmin() {
       return isSignedIn()
+        && ('email_verified' in request.auth.token)
         && request.auth.token.email_verified == true
+        && ('email' in request.auth.token)
         && request.auth.token.email == 'barepwijanarko10@gmail.com';
     }
 
-    function hasUserProfile() {
-      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
-    }
-
-    function userProfileData() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    function hasActiveProfileWithRoles(roles) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive == true
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in roles;
     }
 
     // Hanya user terdaftar di database dengan isActive == true yang diizinkan mengakses tools
     function isActiveUser() {
-      return hasUserProfile() && userProfileData().isActive == true;
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive == true;
     }
 
     function isAdmin() {
       return isBootstrappedAdmin()
-        || (isActiveUser() && userProfileData().role == 'admin')
+        || hasActiveProfileWithRoles(['admin'])
         || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
     function canWriteAnalyses() {
-      return isAdmin() || (isActiveUser() && userProfileData().role in ['admin', 'manager', 'analyst']);
+      return isBootstrappedAdmin()
+        || hasActiveProfileWithRoles(['admin', 'manager', 'analyst'])
+        || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
     function canReadAllAnalyses() {
-      return isAdmin() || (isActiveUser() && userProfileData().role in ['admin', 'manager', 'viewer']);
+      return isBootstrappedAdmin()
+        || hasActiveProfileWithRoles(['admin', 'manager', 'viewer'])
+        || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
     function isOptionalString(data, key, maxLen) {
@@ -210,9 +217,9 @@ service cloud.firestore {
         );
     }
 
-    function ownsParentAnalysisAfter(analysisId) {
-      return existsAfter(/databases/$(database)/documents/analyses/$(analysisId))
-        && getAfter(/databases/$(database)/documents/analyses/$(analysisId)).data.ownerId == request.auth.uid;
+    function ownsParentAnalysis(analysisId) {
+      return exists(/databases/$(database)/documents/analyses/$(analysisId))
+        && get(/databases/$(database)/documents/analyses/$(analysisId)).data.ownerId == request.auth.uid;
     }
 
     // ---- Collection: /users/{userId} (PII Isolated, Admin-Managed) ----
@@ -275,12 +282,13 @@ service cloud.firestore {
         existing().ownerId == request.auth.uid || canReadAllAnalyses()
       );
 
-      allow create: if isValidId(analysisId)
-        && isValidAnalysis(incoming())
-        && canWriteAnalyses()
+      allow create: if isSignedIn()
+        && isValidId(analysisId)
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && isValidAnalysis(incoming())
+        && canWriteAnalyses();
 
       allow update: if isValidId(analysisId)
         && isValidAnalysis(incoming())
@@ -315,12 +323,13 @@ service cloud.firestore {
           existing().ownerId == request.auth.uid || canReadAllAnalyses()
         );
 
-        allow create: if isValidId(analysisId)
+        allow create: if isSignedIn()
+          && isValidId(analysisId)
           && isValidId(itemId)
-          && isValidAnalysisItem(incoming())
-          && canWriteAnalyses()
           && incoming().ownerId == request.auth.uid
-          && ownsParentAnalysisAfter(analysisId);
+          && isValidAnalysisItem(incoming())
+          && ownsParentAnalysis(analysisId)
+          && canWriteAnalyses();
 
         allow update: if false;
 

@@ -271,11 +271,14 @@ export async function saveAnalysisToCloud(params: {
     notes: safeNotes,
     lastMonthFileName: safeLastFile,
     currentMonthFileName: safeCurrFile,
-    lastMonthDays: Math.min(31, Math.max(28, Math.round(summary.lastMonthDays))),
-    currentMonthDays: Math.min(31, Math.max(1, Math.round(summary.currentMonthDays))),
+    lastMonthDays: Math.min(31, Math.max(28, Math.round(toSafeFinite(summary.lastMonthDays) || 30))),
+    currentMonthDays: Math.min(
+      31,
+      Math.max(1, Math.round(toSafeFinite(summary.currentMonthDays) || 15))
+    ),
     targetCurrentMonthDays: Math.min(
       31,
-      Math.max(28, Math.round(summary.targetCurrentMonthDays))
+      Math.max(28, Math.round(toSafeFinite(summary.targetCurrentMonthDays) || 30))
     ),
     totalLastGmv: Math.max(0, toSafeFinite(summary.totalLastGmv)),
     totalCurrGmv: Math.max(0, toSafeFinite(summary.totalCurrGmv)),
@@ -288,13 +291,13 @@ export async function saveAnalysisToCloud(params: {
     lastDailyQty: Math.max(0, toSafeFinite(summary.lastDailyQty)),
     currDailyQty: Math.max(0, toSafeFinite(summary.currDailyQty)),
     qtyDiffPct: toSafeFinite(summary.qtyDiffPct),
-    countUp: Math.max(0, Math.round(summary.countUp)),
-    countDown: Math.max(0, Math.round(summary.countDown)),
-    countNew: Math.max(0, Math.round(summary.countNew)),
+    countUp: Math.max(0, Math.round(toSafeFinite(summary.countUp))),
+    countDown: Math.max(0, Math.round(toSafeFinite(summary.countDown))),
+    countNew: Math.max(0, Math.round(toSafeFinite(summary.countNew))),
     totalSkus: Math.min(5000, Math.max(0, Math.round(sortedItems.length))),
-    topWinnerName: (summary.topWinnerName || '').slice(0, 250),
+    topWinnerName: String(summary.topWinnerName || '').slice(0, 250),
     topWinnerGainPerDay: toSafeFinite(summary.topWinnerGainPerDay),
-    topLoserName: (summary.topLoserName || '').slice(0, 250),
+    topLoserName: String(summary.topLoserName || '').slice(0, 250),
     topLoserLossPerDay: toSafeFinite(summary.topLoserLossPerDay),
     paretoPct: Math.min(100, Math.max(0, toSafeFinite(summary.paretoPct))),
     colMap: sanitizeColMap(colMap),
@@ -302,54 +305,35 @@ export async function saveAnalysisToCloud(params: {
     updatedAt: serverTimestamp(),
   };
 
+  // Langkah 1: Buat dokumen induk terlebih dahulu agar aturan ownsParentAnalysis(analysisId)
+  // dapat memvalidasi kepemilikan melalui exists()/get() tanpa bentrok existsAfter() & serverTimestamp()
   try {
-    const firstChunk = sortedItems.slice(0, 400);
-    const firstBatch = writeBatch(db);
-    firstBatch.set(parentRef, parentPayload);
+    await setDoc(parentRef, parentPayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `analyses/${analysisId}`);
+  }
 
-    firstChunk.forEach((item, index) => {
-      const itemId = safeDocId(`sku_${index}`, item.id);
-      const itemRef = doc(db, 'analyses', analysisId, 'items', itemId);
-      firstBatch.set(itemRef, {
-        ownerId: uid,
-        productId: (item.id || `SKU_${index}`).slice(0, 80),
-        name: (item.name || `Produk ${item.id}`).slice(0, 250),
-        lastGmv: Math.max(0, toSafeFinite(item.lastGmv)),
-        lastQty: Math.max(0, toSafeFinite(item.lastQty)),
-        lastOrders: Math.max(0, toSafeFinite(item.lastOrders)),
-        lastViews: Math.max(0, toSafeFinite(item.lastViews)),
-        currGmv: Math.max(0, toSafeFinite(item.currGmv)),
-        currQty: Math.max(0, toSafeFinite(item.currQty)),
-        currOrders: Math.max(0, toSafeFinite(item.currOrders)),
-        currViews: Math.max(0, toSafeFinite(item.currViews)),
-        lastDailyGmv: Math.max(0, toSafeFinite(item.lastDailyGmv)),
-        currDailyGmv: Math.max(0, toSafeFinite(item.currDailyGmv)),
-        lastDailyQty: Math.max(0, toSafeFinite(item.lastDailyQty)),
-        currDailyQty: Math.max(0, toSafeFinite(item.currDailyQty)),
-        projGmv: Math.max(0, toSafeFinite(item.projGmv)),
-        projQty: Math.max(0, toSafeFinite(item.projQty)),
-        gmvTrendPct: toSafeFinite(item.gmvTrendPct),
-        qtyTrendPct: toSafeFinite(item.qtyTrendPct),
-        statusCode: item.statusCode,
-        statusLabel: (item.statusLabel || '').slice(0, 60),
-        insightText: (item.insightText || '').slice(0, 500),
-        sortOrder: index,
-      });
-    });
-
-    await firstBatch.commit();
-
-    for (let offset = 400; offset < sortedItems.length; offset += 400) {
-      const chunk = sortedItems.slice(offset, offset + 400);
+  // Langkah 2: Simpan item produk per batch kecil (maks 100 item/batch) agar ringan dan aman dari limit rules
+  const writtenItemRefs: ReturnType<typeof doc>[] = [];
+  const BATCH_SIZE = 100;
+  try {
+    for (let offset = 0; offset < sortedItems.length; offset += BATCH_SIZE) {
+      const chunk = sortedItems.slice(offset, offset + BATCH_SIZE);
       const batch = writeBatch(db);
+      const chunkRefs: ReturnType<typeof doc>[] = [];
+
       chunk.forEach((item, idx) => {
         const globalIndex = offset + idx;
-        const itemId = safeDocId(`sku_${globalIndex}`, item.id);
+        const rawId = String(item.id || `SKU_${globalIndex}`).trim() || `SKU_${globalIndex}`;
+        const rawName = String(item.name || `Produk ${rawId}`).trim() || `Produk ${rawId}`;
+        const itemId = safeDocId(`sku_${globalIndex}`, rawId);
         const itemRef = doc(db, 'analyses', analysisId, 'items', itemId);
+        chunkRefs.push(itemRef);
+
         batch.set(itemRef, {
           ownerId: uid,
-          productId: (item.id || `SKU_${globalIndex}`).slice(0, 80),
-          name: (item.name || `Produk ${item.id}`).slice(0, 250),
+          productId: rawId.slice(0, 80),
+          name: rawName.slice(0, 250),
           lastGmv: Math.max(0, toSafeFinite(item.lastGmv)),
           lastQty: Math.max(0, toSafeFinite(item.lastQty)),
           lastOrders: Math.max(0, toSafeFinite(item.lastOrders)),
@@ -367,17 +351,30 @@ export async function saveAnalysisToCloud(params: {
           gmvTrendPct: toSafeFinite(item.gmvTrendPct),
           qtyTrendPct: toSafeFinite(item.qtyTrendPct),
           statusCode: item.statusCode,
-          statusLabel: (item.statusLabel || '').slice(0, 60),
-          insightText: (item.insightText || '').slice(0, 500),
+          statusLabel: String(item.statusLabel || '').slice(0, 60),
+          insightText: String(item.insightText || '').slice(0, 500),
           sortOrder: globalIndex,
         });
       });
+
       await batch.commit();
+      writtenItemRefs.push(...chunkRefs);
     }
 
     return analysisId;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `analyses/${analysisId}`);
+    // Cleanup agar tidak menyisakan dokumen induk/anak setengah tersimpan
+    try {
+      for (let i = 0; i < writtenItemRefs.length; i += 200) {
+        const cleanupBatch = writeBatch(db);
+        writtenItemRefs.slice(i, i + 200).forEach((ref) => cleanupBatch.delete(ref));
+        await cleanupBatch.commit();
+      }
+      await deleteDoc(parentRef);
+    } catch {
+      // Abaikan error rollback agar error utama tetap terlihat jelas
+    }
+    handleFirestoreError(error, OperationType.WRITE, `analyses/${analysisId}/items`);
   }
 }
 
