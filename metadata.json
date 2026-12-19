@@ -1,0 +1,6 @@
+{
+  "name": "Shopee Product Trend Analyzer",
+  "description": "Analisa perbandingan performa run-rate harian dan proyeksi omzet bulanan produk Shopee Bisnis Saya dengan penyimpanan riwayat cloud.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

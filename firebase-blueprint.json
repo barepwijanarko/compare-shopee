@@ -1,0 +1,280 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil pengguna terdaftar dengan username, role akses, dan status aktif.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9._\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "shopName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "manager", "analyst", "viewer"]
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "username", "email", "displayName", "role", "isActive", "createdAt", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Dokumen penanda hak akses admin (hanya dapat dikelola via backend/konsol).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "grantedAt"]
+    },
+    "Analysis": {
+      "title": "Analysis",
+      "description": "Ringkasan sesi analisa perbandingan tren penjualan Shopee bulanan milik pengguna.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "shopName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "lastMonthFileName": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "currentMonthFileName": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "lastMonthDays": { "type": "number" },
+        "currentMonthDays": { "type": "number" },
+        "targetCurrentMonthDays": { "type": "number" },
+        "totalLastGmv": { "type": "number" },
+        "totalCurrGmv": { "type": "number" },
+        "totalLastQty": { "type": "number" },
+        "totalCurrQty": { "type": "number" },
+        "lastDailyGmv": { "type": "number" },
+        "currDailyGmv": { "type": "number" },
+        "gmvDiffPct": { "type": "number" },
+        "projTotalGmv": { "type": "number" },
+        "lastDailyQty": { "type": "number" },
+        "currDailyQty": { "type": "number" },
+        "qtyDiffPct": { "type": "number" },
+        "countUp": { "type": "number" },
+        "countDown": { "type": "number" },
+        "countNew": { "type": "number" },
+        "totalSkus": { "type": "number" },
+        "topWinnerName": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "topWinnerGainPerDay": { "type": "number" },
+        "topLoserName": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "topLoserLossPerDay": { "type": "number" },
+        "paretoPct": { "type": "number" },
+        "colMap": {
+          "type": "object",
+          "description": "Pemetaan nama kolom Excel Shopee yang digunakan pada sesi analisa."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "shopName",
+        "notes",
+        "lastMonthFileName",
+        "currentMonthFileName",
+        "lastMonthDays",
+        "currentMonthDays",
+        "targetCurrentMonthDays",
+        "totalLastGmv",
+        "totalCurrGmv",
+        "totalLastQty",
+        "totalCurrQty",
+        "lastDailyGmv",
+        "currDailyGmv",
+        "gmvDiffPct",
+        "projTotalGmv",
+        "lastDailyQty",
+        "currDailyQty",
+        "qtyDiffPct",
+        "countUp",
+        "countDown",
+        "countNew",
+        "totalSkus",
+        "topWinnerName",
+        "topWinnerGainPerDay",
+        "topLoserName",
+        "topLoserLossPerDay",
+        "paretoPct",
+        "colMap",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AnalysisItem": {
+      "title": "AnalysisItem",
+      "description": "Detail performa satu SKU induk Shopee di dalam subkoleksi analisa.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250
+        },
+        "lastGmv": { "type": "number" },
+        "lastQty": { "type": "number" },
+        "lastOrders": { "type": "number" },
+        "lastViews": { "type": "number" },
+        "currGmv": { "type": "number" },
+        "currQty": { "type": "number" },
+        "currOrders": { "type": "number" },
+        "currViews": { "type": "number" },
+        "lastDailyGmv": { "type": "number" },
+        "currDailyGmv": { "type": "number" },
+        "lastDailyQty": { "type": "number" },
+        "currDailyQty": { "type": "number" },
+        "projGmv": { "type": "number" },
+        "projQty": { "type": "number" },
+        "gmvTrendPct": { "type": "number" },
+        "qtyTrendPct": { "type": "number" },
+        "statusCode": {
+          "type": "string",
+          "enum": ["ROCKET", "GROWING", "WARNING", "CRITICAL", "NEW", "DORMANT", "STABLE"]
+        },
+        "statusLabel": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "insightText": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "sortOrder": { "type": "number" }
+      },
+      "required": [
+        "ownerId",
+        "productId",
+        "name",
+        "lastGmv",
+        "lastQty",
+        "lastOrders",
+        "lastViews",
+        "currGmv",
+        "currQty",
+        "currOrders",
+        "currViews",
+        "lastDailyGmv",
+        "currDailyGmv",
+        "lastDailyQty",
+        "currDailyQty",
+        "projGmv",
+        "projQty",
+        "gmvTrendPct",
+        "qtyTrendPct",
+        "statusCode",
+        "statusLabel",
+        "insightText",
+        "sortOrder"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil pengguna terdaftar dengan username, role akses, dan status aktif."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Penanda role admin yang tidak bisa dimodifikasi dari klien."
+    },
+    "/analyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/Analysis" },
+      "description": "Ringkasan sesi analisa tren penjualan Shopee yang disimpan pengguna."
+    },
+    "/analyses/{analysisId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/AnalysisItem" },
+      "description": "Daftar SKU produk yang dianalisis dalam satu sesi analisa."
+    }
+  }
+}

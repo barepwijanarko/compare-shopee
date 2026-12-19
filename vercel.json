@@ -1,0 +1,17 @@
+{
+  "functions": {
+    "api/index.mjs": {
+      "includeFiles": "firebase-config.json"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index.mjs"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}

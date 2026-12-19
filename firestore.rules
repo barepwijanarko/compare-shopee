@@ -1,0 +1,336 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Hardened Primitives ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Bootstrapped initial admin wajib email_verified == true (mencegah email spoofing)
+    function isBootstrappedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'barepwijanarko10@gmail.com';
+    }
+
+    function hasUserProfile() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userProfileData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    // Hanya user terdaftar di database dengan isActive == true yang diizinkan mengakses tools
+    function isActiveUser() {
+      return hasUserProfile() && userProfileData().isActive == true;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isActiveUser() && userProfileData().role == 'admin')
+        || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function canWriteAnalyses() {
+      return isAdmin() || (isActiveUser() && userProfileData().role in ['admin', 'manager', 'analyst']);
+    }
+
+    function canReadAllAnalyses() {
+      return isAdmin() || (isActiveUser() && userProfileData().role in ['admin', 'manager', 'viewer']);
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isFiniteNumber(val) {
+      return val is int || val is float;
+    }
+
+    // ---- Validation Blueprints (verbatim synced with firebase-blueprint.json) ----
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'username', 'email', 'displayName', 'role', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'email', 'displayName', 'photoURL', 'shopName', 'role', 'isActive', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.username is string && data.username.size() >= 3 && data.username.size() <= 32 && data.username.matches('^[a-z0-9._\\-]+$')
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isOptionalString(data, 'photoURL', 500)
+        && isOptionalString(data, 'shopName', 100)
+        && data.role in ['admin', 'manager', 'analyst', 'viewer']
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidColMap(colMap) {
+      return colMap is map
+        && colMap.keys().hasOnly(['id', 'name', 'varCode', 'varName', 'gmv', 'qty', 'orders', 'views', 'ctr'])
+        && isOptionalString(colMap, 'id', 120)
+        && isOptionalString(colMap, 'name', 120)
+        && isOptionalString(colMap, 'varCode', 120)
+        && isOptionalString(colMap, 'varName', 120)
+        && isOptionalString(colMap, 'gmv', 120)
+        && isOptionalString(colMap, 'qty', 120)
+        && isOptionalString(colMap, 'orders', 120)
+        && isOptionalString(colMap, 'views', 120)
+        && isOptionalString(colMap, 'ctr', 120);
+    }
+
+    function isValidAnalysis(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'shopName', 'notes',
+          'lastMonthFileName', 'currentMonthFileName',
+          'lastMonthDays', 'currentMonthDays', 'targetCurrentMonthDays',
+          'totalLastGmv', 'totalCurrGmv', 'totalLastQty', 'totalCurrQty',
+          'lastDailyGmv', 'currDailyGmv', 'gmvDiffPct', 'projTotalGmv',
+          'lastDailyQty', 'currDailyQty', 'qtyDiffPct',
+          'countUp', 'countDown', 'countNew', 'totalSkus',
+          'topWinnerName', 'topWinnerGainPerDay',
+          'topLoserName', 'topLoserLossPerDay',
+          'paretoPct', 'colMap', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'shopName', 'notes',
+          'lastMonthFileName', 'currentMonthFileName',
+          'lastMonthDays', 'currentMonthDays', 'targetCurrentMonthDays',
+          'totalLastGmv', 'totalCurrGmv', 'totalLastQty', 'totalCurrQty',
+          'lastDailyGmv', 'currDailyGmv', 'gmvDiffPct', 'projTotalGmv',
+          'lastDailyQty', 'currDailyQty', 'qtyDiffPct',
+          'countUp', 'countDown', 'countNew', 'totalSkus',
+          'topWinnerName', 'topWinnerGainPerDay',
+          'topLoserName', 'topLoserLossPerDay',
+          'paretoPct', 'colMap', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.shopName is string && data.shopName.size() <= 100
+        && data.notes is string && data.notes.size() <= 500
+        && data.lastMonthFileName is string && data.lastMonthFileName.size() <= 180
+        && data.currentMonthFileName is string && data.currentMonthFileName.size() <= 180
+        && isFiniteNumber(data.lastMonthDays) && data.lastMonthDays >= 28 && data.lastMonthDays <= 31
+        && isFiniteNumber(data.currentMonthDays) && data.currentMonthDays >= 1 && data.currentMonthDays <= 31
+        && isFiniteNumber(data.targetCurrentMonthDays) && data.targetCurrentMonthDays >= 28 && data.targetCurrentMonthDays <= 31
+        && isFiniteNumber(data.totalLastGmv) && data.totalLastGmv >= 0
+        && isFiniteNumber(data.totalCurrGmv) && data.totalCurrGmv >= 0
+        && isFiniteNumber(data.totalLastQty) && data.totalLastQty >= 0
+        && isFiniteNumber(data.totalCurrQty) && data.totalCurrQty >= 0
+        && isFiniteNumber(data.lastDailyGmv) && data.lastDailyGmv >= 0
+        && isFiniteNumber(data.currDailyGmv) && data.currDailyGmv >= 0
+        && isFiniteNumber(data.gmvDiffPct)
+        && isFiniteNumber(data.projTotalGmv) && data.projTotalGmv >= 0
+        && isFiniteNumber(data.lastDailyQty) && data.lastDailyQty >= 0
+        && isFiniteNumber(data.currDailyQty) && data.currDailyQty >= 0
+        && isFiniteNumber(data.qtyDiffPct)
+        && isFiniteNumber(data.countUp) && data.countUp >= 0
+        && isFiniteNumber(data.countDown) && data.countDown >= 0
+        && isFiniteNumber(data.countNew) && data.countNew >= 0
+        && isFiniteNumber(data.totalSkus) && data.totalSkus >= 0 && data.totalSkus <= 5000
+        && data.topWinnerName is string && data.topWinnerName.size() <= 250
+        && isFiniteNumber(data.topWinnerGainPerDay)
+        && data.topLoserName is string && data.topLoserName.size() <= 250
+        && isFiniteNumber(data.topLoserLossPerDay)
+        && isFiniteNumber(data.paretoPct) && data.paretoPct >= 0 && data.paretoPct <= 100
+        && isValidColMap(data.colMap)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnalysisItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'productId', 'name',
+          'lastGmv', 'lastQty', 'lastOrders', 'lastViews',
+          'currGmv', 'currQty', 'currOrders', 'currViews',
+          'lastDailyGmv', 'currDailyGmv', 'lastDailyQty', 'currDailyQty',
+          'projGmv', 'projQty', 'gmvTrendPct', 'qtyTrendPct',
+          'statusCode', 'statusLabel', 'insightText', 'sortOrder'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'productId', 'name',
+          'lastGmv', 'lastQty', 'lastOrders', 'lastViews',
+          'currGmv', 'currQty', 'currOrders', 'currViews',
+          'lastDailyGmv', 'currDailyGmv', 'lastDailyQty', 'currDailyQty',
+          'projGmv', 'projQty', 'gmvTrendPct', 'qtyTrendPct',
+          'statusCode', 'statusLabel', 'insightText', 'sortOrder'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 80
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 250
+        && isFiniteNumber(data.lastGmv) && data.lastGmv >= 0
+        && isFiniteNumber(data.lastQty) && data.lastQty >= 0
+        && isFiniteNumber(data.lastOrders) && data.lastOrders >= 0
+        && isFiniteNumber(data.lastViews) && data.lastViews >= 0
+        && isFiniteNumber(data.currGmv) && data.currGmv >= 0
+        && isFiniteNumber(data.currQty) && data.currQty >= 0
+        && isFiniteNumber(data.currOrders) && data.currOrders >= 0
+        && isFiniteNumber(data.currViews) && data.currViews >= 0
+        && isFiniteNumber(data.lastDailyGmv) && data.lastDailyGmv >= 0
+        && isFiniteNumber(data.currDailyGmv) && data.currDailyGmv >= 0
+        && isFiniteNumber(data.lastDailyQty) && data.lastDailyQty >= 0
+        && isFiniteNumber(data.currDailyQty) && data.currDailyQty >= 0
+        && isFiniteNumber(data.projGmv) && data.projGmv >= 0
+        && isFiniteNumber(data.projQty) && data.projQty >= 0
+        && isFiniteNumber(data.gmvTrendPct)
+        && isFiniteNumber(data.qtyTrendPct)
+        && data.statusCode in ['ROCKET', 'GROWING', 'WARNING', 'CRITICAL', 'NEW', 'DORMANT', 'STABLE']
+        && data.statusLabel is string && data.statusLabel.size() <= 60
+        && data.insightText is string && data.insightText.size() <= 500
+        && isFiniteNumber(data.sortOrder) && data.sortOrder >= 0;
+    }
+
+    // ---- Master Gate Helpers ----
+    function canReadParentAnalysis(analysisId) {
+      return exists(/databases/$(database)/documents/analyses/$(analysisId))
+        && (
+          get(/databases/$(database)/documents/analyses/$(analysisId)).data.ownerId == request.auth.uid
+          || canReadAllAnalyses()
+        );
+    }
+
+    function ownsParentAnalysisAfter(analysisId) {
+      return existsAfter(/databases/$(database)/documents/analyses/$(analysisId))
+        && getAfter(/databases/$(database)/documents/analyses/$(analysisId)).data.ownerId == request.auth.uid;
+    }
+
+    // ---- Collection: /users/{userId} (PII Isolated, Admin-Managed) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      // Hanya Admin yang dapat mendaftarkan user baru ke database,
+      // atau bootstrapped Admin saat login Google pertama kali.
+      allow create: if isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isBootstrappedAdmin()
+            && isOwner(userId)
+            && incoming().email == request.auth.token.email
+            && incoming().role == 'admin'
+            && incoming().isActive == true
+          )
+        );
+
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'photoURL', 'shopName', 'role', 'isActive', 'updatedAt']))
+          || (
+            isActiveUser()
+            && isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().isActive == existing().isActive
+            && incoming().username == existing().username
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'shopName', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ---- Collection: /admins/{adminId} (Read-own marker, client write denied) ----
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // ---- Collection: /analyses/{analysisId} ----
+    match /analyses/{analysisId} {
+      allow get: if isValidId(analysisId) && isActiveUser() && (
+        existing().ownerId == request.auth.uid || canReadAllAnalyses()
+      );
+
+      allow list: if isActiveUser() && (
+        existing().ownerId == request.auth.uid || canReadAllAnalyses()
+      );
+
+      allow create: if isValidId(analysisId)
+        && isValidAnalysis(incoming())
+        && canWriteAnalyses()
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(analysisId)
+        && isValidAnalysis(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            canWriteAnalyses()
+            && existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'shopName', 'notes', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(analysisId) && (
+        isAdmin()
+        || (canWriteAnalyses() && existing().ownerId == request.auth.uid)
+      );
+
+      // ---- Subcollection: /analyses/{analysisId}/items/{itemId} ----
+      match /items/{itemId} {
+        allow get: if isValidId(analysisId)
+          && isValidId(itemId)
+          && isActiveUser()
+          && (
+            (existing().ownerId == request.auth.uid && canReadParentAnalysis(analysisId))
+            || (canReadAllAnalyses() && canReadParentAnalysis(analysisId))
+          );
+
+        allow list: if isActiveUser() && (
+          existing().ownerId == request.auth.uid || canReadAllAnalyses()
+        );
+
+        allow create: if isValidId(analysisId)
+          && isValidId(itemId)
+          && isValidAnalysisItem(incoming())
+          && canWriteAnalyses()
+          && incoming().ownerId == request.auth.uid
+          && ownsParentAnalysisAfter(analysisId);
+
+        allow update: if false;
+
+        allow delete: if isValidId(analysisId)
+          && isValidId(itemId)
+          && (
+            isAdmin()
+            || (canWriteAnalyses() && existing().ownerId == request.auth.uid)
+          );
+      }
+    }
+  }
+}
